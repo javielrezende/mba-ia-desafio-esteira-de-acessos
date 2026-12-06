@@ -29,8 +29,9 @@ from fastapi import FastAPI, HTTPException
 from google.adk import Runner
 from google.adk.sessions import DatabaseSessionService, Session
 from google.genai import types
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator
 
+from agents.access_pipeline.agents.request_extractor.agent import clean_text
 from agents.access_pipeline.agent import app as pipeline_app
 from agents.access_pipeline.nodes import HR_ANSWERS_KEY, REQUEST_ID_KEY
 from agents.access_pipeline.operations import accesses_summary
@@ -171,6 +172,14 @@ async def _get_request_or_404(request_id: str) -> RequestModel:
 class OpenRequest(BaseModel):
     texto: str = Field(min_length=1, description="Pedido do RH em texto livre.")
 
+    @field_validator("texto")
+    @classmethod
+    def _clean(cls, value: str) -> str:
+        cleaned = clean_text(value)
+        if not cleaned:
+            raise ValueError("texto vazio")
+        return cleaned
+
 
 async def open_request(text: str) -> RequestModel:
     request = await repo.create_request(RequestModel(text=text))
@@ -210,10 +219,10 @@ def _validate_answer(pending: PendingModel, answer: dict[str, Any]) -> dict[str,
         if not isinstance(answer.get("aprovado"), bool):
             raise HTTPException(status_code=422, detail='Pendência de aprovação: envie {"aprovado": true|false}.')
         return {"aprovado": answer["aprovado"]}
-    text = answer.get("texto")
-    if not isinstance(text, str) or not text.strip():
+    text = clean_text(answer.get("texto"))
+    if not isinstance(text, str):
         raise HTTPException(status_code=422, detail='Pendência de dado faltante: envie {"texto": "..."}.')
-    return {"texto": text.strip()}
+    return {"texto": text}
 
 
 async def answer_pending(request_id: str, pending_id: str, answer: dict[str, Any]) -> RequestModel:

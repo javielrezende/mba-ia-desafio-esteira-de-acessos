@@ -1,7 +1,9 @@
-from typing import Literal
+import logging
+import unicodedata
+from typing import Any, Literal
 
 from google.adk import Agent
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator
 
 from env import MODEL_EXTRACTOR
 
@@ -27,6 +29,26 @@ class RequestExtractorInput(BaseModel):
     level_catalog: list[str] = Field(
         default_factory=list, description="Valid level ids, as returned by the directory MCP server."
     )
+
+
+logger = logging.getLogger(__name__)
+
+
+def clean_text(value: Any) -> Any:
+    """Drop control characters (e.g. NUL) and collapse whitespace; blank text becomes None.
+
+    The model has returned names with embedded NUL bytes ("Jur\\x00\\x00idico"),
+    which Postgres refuses to store. Cleaning here turns such output into an ordinary
+    unknown value: the directory check then asks HR again instead of failing.
+    Non-string values are returned unchanged.
+    """
+    if not isinstance(value, str):
+        return value
+    kept = "".join(ch for ch in value if ch.isspace() or unicodedata.category(ch) != "Cc")
+    cleaned = " ".join(kept.split())
+    if len(kept) != len(value):
+        logger.warning("Removed control characters from text: %r -> %r", value, cleaned)
+    return cleaned or None
 
 
 class RequestExtractorOutput(BaseModel):
@@ -55,6 +77,11 @@ class RequestExtractorOutput(BaseModel):
     level_mentioned: str | None = Field(
         default=None, description="Level exactly as HR wrote it (e.g. 'plena', 'sênior'); null if not given."
     )
+
+    @field_validator("person", "team", "role", "role_mentioned", "level", "level_mentioned", mode="before")
+    @classmethod
+    def _clean(cls, value: Any) -> Any:
+        return clean_text(value)
 
 
 _INSTRUCTION = """You are the Request Reader of the Nimbus access pipeline. You turn an HR request,
