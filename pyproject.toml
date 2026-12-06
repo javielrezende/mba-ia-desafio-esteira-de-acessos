@@ -12,6 +12,8 @@ dependencies = [
     "google-adk===2.2.0",
     "sqlalchemy[asyncio]>=2.0.51",
     "asyncpg>=0.31.0",
+    "aiosqlite>=0.22.1",
+    "python-dotenv>=1.2.3",
 ]
 
 [dependency-groups]
