@@ -1,0 +1,77 @@
+# Whole environment in Docker: Nimbus services, the access pipeline API and Postgres.
+#
+# The Nimbus services (nimbus/, not editable) listen on 127.0.0.1 only, and the
+# directory MCP server accepts only `Host: localhost`. So `sistemas`, `diretorio`
+# and `api` share ONE network namespace (the `rede` service): inside it every
+# process reaches the others at localhost:8100 / localhost:8765/mcp, exactly as
+# on a developer machine. `rede` publishes the ports to the host and forwards
+# 8100/8765 from the container interface to 127.0.0.1 with socat.
+
+services:
+  rede:
+    image: alpine/socat:1.8.0.3
+    entrypoint: ["/bin/sh", "-c"]
+    command:
+      - |
+        ip=$$(hostname -i | cut -d' ' -f1)
+        socat TCP-LISTEN:8100,bind=$$ip,fork,reuseaddr TCP:127.0.0.1:8100 &
+        socat TCP-LISTEN:8765,bind=$$ip,fork,reuseaddr TCP:127.0.0.1:8765 &
+        wait
+    ports:
+      - "8000:8000"
+      - "8100:8100"
+      - "8765:8765"
+
+  sistemas:
+    build: .
+    image: esteira-acessos:local
+    command: ["uv", "run", "nimbus-sistemas"]
+    network_mode: service:rede
+    depends_on: [rede]
+
+  diretorio:
+    build: .
+    image: esteira-acessos:local
+    command: ["uv", "run", "nimbus-diretorio"]
+    network_mode: service:rede
+    volumes:
+      - ./var:/app/var
+    depends_on: [rede]
+
+  db:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: nimbus
+      POSTGRES_PASSWORD: nimbus
+      POSTGRES_DB: nimbus
+    volumes:
+      - nimbus-pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U nimbus -d nimbus"]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+
+  api:
+    build: .
+    image: esteira-acessos:local
+    env_file: .env
+    environment:
+      # Empty or unset in .env -> the `db` service above.
+      DATABASE_URL: ${DATABASE_URL:-postgresql+asyncpg://nimbus:nimbus@db:5432/nimbus}
+      SESSION_DB_URL: ${SESSION_DB_URL:-postgresql+asyncpg://nimbus:nimbus@db:5432/nimbus}
+    network_mode: service:rede
+    volumes:
+      - .:/app
+    depends_on:
+      rede:
+        condition: service_started
+      sistemas:
+        condition: service_started
+      diretorio:
+        condition: service_started
+      db:
+        condition: service_healthy
+
+volumes:
+  nimbus-pgdata:
