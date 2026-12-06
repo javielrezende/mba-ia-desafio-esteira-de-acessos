@@ -123,6 +123,10 @@ async def add_audit_entry(request_id: str, step: str, detail: dict[str, Any] | N
 async def list_audit_entries(request_id: str) -> list[AuditEntryModel]:
     async with async_session.begin() as session:
         result = await session.execute(
-            select(AuditEntryModel).where(AuditEntryModel.request_id == request_id).order_by(AuditEntryModel.id)
+            select(AuditEntryModel)
+            .where(AuditEntryModel.request_id == request_id)
+            # By time: parallel branches stamp `at` before writing, and the database may
+            # commit their rows (and assign ids) in a slightly different order.
+            .order_by(AuditEntryModel.at, AuditEntryModel.id)
         )
         return list(result.scalars().all())
