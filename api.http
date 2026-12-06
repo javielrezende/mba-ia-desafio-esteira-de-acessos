@@ -1,0 +1,133 @@
+# Evaluator flow against the API — `docker compose up` (or `uv run uvicorn web:app --port 8000`
+# with `uv run nimbus-sistemas` and `uv run nimbus-diretorio` running).
+# Run the requests in order: each one reads the ids returned by the previous ones.
+
+@baseUrl = http://localhost:8000
+@nimbusUrl = http://localhost:8100
+
+### 1. reset the Nimbus systems
+POST {{nimbusUrl}}/admin/reset
+
+### 1. Marcos has his initial accesses
+GET {{nimbusUrl}}/admin/estado?email=marcos.vieira@nimbus.dev
+
+### 2. complete admission — ends without pending item
+# @name carla
+POST {{baseUrl}}/pedidos
+Content-Type: application/json
+
+{ "texto": "Admissão da Carla Mendes, engenheira de software plena no time de Risco, início em 10/03." }
+
+### 2. calls to different systems with overlapping intervals
+GET {{nimbusUrl}}/admin/registro
+
+### 3. team missing — pauses with `dado_faltante`
+# @name rodrigo
+POST {{baseUrl}}/pedidos
+Content-Type: application/json
+
+{ "texto": "Admissão do Rodrigo Salles como analista de produto pleno, começa semana que vem." }
+
+### 3. nothing created for Rodrigo
+GET {{nimbusUrl}}/admin/estado?email=rodrigo.salles@nimbus.dev
+
+### 4. team that does not exist — asks again (new pending id)
+@rodrigoId = {{rodrigo.response.body.$.pedido_id}}
+# @name rodrigoJuridico
+POST {{baseUrl}}/pedidos/{{rodrigoId}}/respostas
+Content-Type: application/json
+
+{ "pendencia_id": "{{rodrigo.response.body.$.pendencia.id}}", "resposta": { "texto": "É do time Jurídico" } }
+
+### 4. existing team — concludes
+POST {{baseUrl}}/pedidos/{{rodrigoId}}/respostas
+Content-Type: application/json
+
+{ "pendencia_id": "{{rodrigoJuridico.response.body.$.pendencia.id}}", "resposta": { "texto": "É do time de Dados" } }
+
+### 5. sensitive profile — pauses with `aprovacao` (manager: Sofia Arantes)
+# @name beatriz
+POST {{baseUrl}}/pedidos
+Content-Type: application/json
+
+{ "texto": "Admissão da Beatriz Nunes, engenheira de software sênior no time de Plataforma, entra dia 01/04." }
+
+### 5. non-sensitive accesses already there; infraestrutura / deploy-producao not yet
+GET {{nimbusUrl}}/admin/estado?email=beatriz.nunes@nimbus.dev
+
+### 6. manager refuses — concludes without the sensitive accesses
+POST {{baseUrl}}/pedidos/{{beatriz.response.body.$.pedido_id}}/respostas
+Content-Type: application/json
+
+{ "pendencia_id": "{{beatriz.response.body.$.pendencia.id}}", "resposta": { "aprovado": false } }
+
+### 7. pauses for approval — restart the API now (Ctrl+C / `docker compose restart api`)
+# @name tiago
+POST {{baseUrl}}/pedidos
+Content-Type: application/json
+
+{ "texto": "Admissão do Tiago Prado, engenheiro de software sênior no time de Plataforma." }
+
+### 7. after the restart the pending item is still there
+@tiagoId = {{tiago.response.body.$.pedido_id}}
+GET {{baseUrl}}/pedidos/{{tiagoId}}
+
+### 7. manager approves — sensitive accesses created
+POST {{baseUrl}}/pedidos/{{tiagoId}}/respostas
+Content-Type: application/json
+
+{ "pendencia_id": "{{tiago.response.body.$.pendencia.id}}", "resposta": { "aprovado": true } }
+
+### 7. same answer again — 409, nothing changes
+POST {{baseUrl}}/pedidos/{{tiagoId}}/respostas
+Content-Type: application/json
+
+{ "pendencia_id": "{{tiago.response.body.$.pendencia.id}}", "resposta": { "aprovado": true } }
+
+### 8. failures: chat unavailable 3x, cloud records and fails 1x
+POST {{nimbusUrl}}/admin/falhas
+Content-Type: application/json
+
+{ "chat": { "modo": "indisponivel", "vezes": 3 }, "nuvem": { "modo": "grava_e_falha", "vezes": 1 } }
+
+### 8. admission with failures — concludes, nothing duplicated
+POST {{baseUrl}}/pedidos
+Content-Type: application/json
+
+{ "texto": "Admissão da Renata Duarte, analista de produto júnior no time de Pagamentos." }
+
+### 8. one record per channel, one assignment per role
+GET {{nimbusUrl}}/admin/estado?email=renata.duarte@nimbus.dev
+
+### 9. failures off
+POST {{nimbusUrl}}/admin/falhas
+Content-Type: application/json
+
+{ "chat": { "modo": "nenhum" }, "nuvem": { "modo": "nenhum" } }
+
+### 9. termination — Marcos without any access, Priscila untouched
+POST {{baseUrl}}/pedidos
+Content-Type: application/json
+
+{ "texto": "Desligamento do Marcos Vieira, último dia 30/04." }
+
+### 9. Priscila keeps her accesses
+GET {{nimbusUrl}}/admin/estado?email=priscila.alencar@nimbus.dev
+
+### 10. e-mail unavailable 2x
+POST {{nimbusUrl}}/admin/falhas
+Content-Type: application/json
+
+{ "email": { "modo": "indisponivel", "vezes": 2 } }
+
+### 10. termination with failures — insists until it concludes
+POST {{baseUrl}}/pedidos
+Content-Type: application/json
+
+{ "texto": "Desligamento da Priscila Alencar." }
+
+### 11. Tiago's trail: structured request, manager decision, system calls
+GET {{baseUrl}}/pedidos/{{tiagoId}}/trilha
+
+### unknown request — 404
+GET {{baseUrl}}/pedidos/PED-nao-existe
