@@ -1,0 +1,10 @@
+.venv/
+.env
+.git/
+.adk/
+.claude/
+var/
+__pycache__/
+**/__pycache__/
+*.pyc
+PLANO.md
