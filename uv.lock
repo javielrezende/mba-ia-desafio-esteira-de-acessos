@@ -746,12 +746,14 @@ name = "nimbus"
 version = "0.1.0"
 source = { editable = "." }
 dependencies = [
+    { name = "aiosqlite" },
     { name = "asyncpg" },
     { name = "fastapi" },
     { name = "google-adk" },
     { name = "httpx" },
     { name = "mcp" },
     { name = "pydantic" },
+    { name = "python-dotenv" },
     { name = "sqlalchemy", extra = ["asyncio"] },
     { name = "uvicorn" },
 ]
@@ -763,12 +765,14 @@ dev = [
 
 [package.metadata]
 requires-dist = [
+    { name = "aiosqlite", specifier = ">=0.22.1" },
     { name = "asyncpg", specifier = ">=0.31.0" },
     { name = "fastapi" },
     { name = "google-adk", specifier = "===2.2.0" },
     { name = "httpx" },
     { name = "mcp", specifier = ">=1.20,<2" },
     { name = "pydantic" },
+    { name = "python-dotenv", specifier = ">=1.2.3" },
     { name = "sqlalchemy", extras = ["asyncio"], specifier = ">=2.0.51" },
     { name = "uvicorn" },
 ]
