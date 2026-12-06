@@ -2,11 +2,15 @@ import logging
 
 from google.adk.agents.base_agent import BaseAgent
 from google.adk.agents.callback_context import CallbackContext
+from google.adk.agents.invocation_context import InvocationContext
+from google.adk.events import Event
 from google.adk.models.llm_request import LlmRequest
 from google.adk.models.llm_response import LlmResponse
 from google.adk.plugins import BasePlugin
 from google.genai import types
 from google.genai.types import Content
+
+from db import repo
 
 _RETRIABLE_LLM_ERRORS = ["MALFORMED_RESPONSE"]
 _MAX_RETRIES = 5
@@ -85,3 +89,46 @@ class ModelRetryPlugin(BasePlugin):
     ) -> Content | None:
         self._pending_requests.pop(callback_context.invocation_id, None)
         return None
+
+
+class AuditPlugin(BasePlugin):
+    """Writes the path of each request through the graph to its audit trail.
+
+    Hooks the whole App (`on_event_callback` sees every event of every node):
+    - `no_workflow`: a node finished, with the route it chose when it routed;
+    - `pausa`: a node paused waiting for a human (`adk_request_input`).
+
+    The content of each step (extracted request, questions, answers, manager
+    decision, every HTTP call) is written by the nodes and the HTTP observer: the
+    output of an agent node does not reach plugins as a node output.
+    """
+
+    def __init__(self, name: str | None = None):
+        self.name = name or "audit_plugin"
+
+    async def on_event_callback(self, *, invocation_context: InvocationContext, event: Event) -> Event | None:
+        request_id = invocation_context.session.state.get("request_id")
+        if not request_id or event.partial:
+            return None
+        try:
+            for call in event.get_function_calls():
+                if call.name == _REQUEST_INPUT:
+                    await repo.add_audit_entry(
+                        request_id,
+                        "pausa",
+                        {"no": _node_name(event), "interrupt_id": call.id, "payload": (call.args or {}).get("payload")},
+                    )
+            route = event.actions.route if event.actions else None
+            if event.output is not None or route:
+                await repo.add_audit_entry(request_id, "no_workflow", {"no": _node_name(event), "rota": route})
+        except Exception:  # the trail must never break the workflow
+            logger.exception("audit plugin could not write the event of request %s", request_id)
+        return None
+
+
+_REQUEST_INPUT = "adk_request_input"
+
+
+def _node_name(event: Event) -> str:
+    path = event.node_info.path if event.node_info else ""
+    return path.rsplit("/", 1)[-1] if path else event.author
