@@ -10,6 +10,9 @@ _DEFAULT_SQLITE_PATH = ROOT / "var" / "esteira.db"
 
 DATABASE_URL = os.environ.get("DATABASE_URL") or f"sqlite+aiosqlite:///{_DEFAULT_SQLITE_PATH}"
 
+# ADK sessions (workflow pauses) live in the same database unless told otherwise.
+SESSION_DB_URL = os.environ.get("SESSION_DB_URL") or DATABASE_URL
+
 if DATABASE_URL.startswith("sqlite"):
     _DEFAULT_SQLITE_PATH.parent.mkdir(parents=True, exist_ok=True)
 
